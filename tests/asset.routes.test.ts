@@ -87,7 +87,6 @@ describe('PATCH /api/assets/:id', () => {
     const updated = { ...mockAsset, status: 'Inactive' };
     (mockPool.query as jest.Mock)
       .mockResolvedValueOnce({ rows: [mockAsset] })
-      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [updated] });
 
     const res = await request(app)
