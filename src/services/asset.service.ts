@@ -1,4 +1,5 @@
 import { AssetRepository } from '../repositories/asset.repository';
+import { AuditLogService } from './audit-log.service';
 import { Asset, AssetFilters } from '../models/asset.model';
 import { CreateAssetInput, UpdateAssetInput } from '../schemas/asset.schema';
 
@@ -17,7 +18,10 @@ export class NotFoundError extends Error {
 }
 
 export class AssetService {
-  constructor(private readonly repository: AssetRepository) {}
+  constructor(
+    private readonly repository: AssetRepository,
+    private readonly auditLog: AuditLogService
+  ) {}
 
   async getAll(filters: AssetFilters = {}): Promise<Asset[]> {
     return this.repository.findAll(filters);
@@ -34,11 +38,20 @@ export class AssetService {
     if (existing) {
       throw new ConflictError(`Asset with name '${data.name}' already exists`);
     }
-    return this.repository.create(data);
+
+    const asset = await this.repository.create(data);
+
+    await this.auditLog.log({
+      assetId: asset.id,
+      action: 'CREATE',
+      changes: this.auditLog.buildCreateChanges(asset),
+    });
+
+    return asset;
   }
 
   async update(id: string, data: UpdateAssetInput): Promise<Asset> {
-    await this.getById(id);
+    const current = await this.getById(id);
 
     if (data.name) {
       const existing = await this.repository.findByName(data.name);
@@ -49,6 +62,13 @@ export class AssetService {
 
     const updated = await this.repository.update(id, data);
     if (!updated) throw new NotFoundError(`Asset with id '${id}' not found`);
+
+    const changes = this.auditLog.buildUpdateChanges(current, data as Partial<Asset>);
+
+    if (Object.keys(changes.before as Record<string, unknown>).length > 0) {
+      await this.auditLog.log({ assetId: id, action: 'UPDATE', changes });
+    }
+
     return updated;
   }
 }

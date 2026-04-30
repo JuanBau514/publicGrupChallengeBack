@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import assetRoutes from './routes/asset.routes';
+import auditLogRoutes from './routes/audit-log.routes';
 import { errorMiddleware } from './middleware/error.middleware';
 
 dotenv.config();
@@ -16,6 +17,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/api/assets', assetRoutes);
+app.use('/api/audit-logs', auditLogRoutes);
 app.use(errorMiddleware);
 
 export default app;

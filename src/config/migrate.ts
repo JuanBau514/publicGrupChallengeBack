@@ -2,14 +2,27 @@ import { pool } from './database';
 
 const createAssetsTable = `
   CREATE TABLE IF NOT EXISTS assets (
-    id        UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    name      VARCHAR(255) NOT NULL UNIQUE,
-    type      VARCHAR(50)  NOT NULL CHECK (type IN ('Server', 'API', 'Database')),
-    environment VARCHAR(50) NOT NULL CHECK (environment IN ('Dev', 'Staging', 'Prod')),
-    status    VARCHAR(50)  NOT NULL CHECK (status IN ('Active', 'Inactive', 'Maintenance')),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id          UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        VARCHAR(255) NOT NULL UNIQUE,
+    type        VARCHAR(50)  NOT NULL CHECK (type IN ('Server', 'API', 'Database')),
+    environment VARCHAR(50)  NOT NULL CHECK (environment IN ('Dev', 'Staging', 'Prod')),
+    status      VARCHAR(50)  NOT NULL CHECK (status IN ('Active', 'Inactive', 'Maintenance')),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
   );
+`;
+
+const createAuditLogsTable = `
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    asset_id   UUID        NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    action     VARCHAR(10) NOT NULL CHECK (action IN ('CREATE', 'UPDATE')),
+    changes    JSONB       NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_asset_id   ON audit_logs(asset_id);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
 `;
 
 const createUpdatedAtTrigger = `
@@ -33,6 +46,7 @@ async function migrate() {
   const client = await pool.connect();
   try {
     await client.query(createAssetsTable);
+    await client.query(createAuditLogsTable);
     await client.query(createUpdatedAtTrigger);
     console.info('Migration completed successfully.');
   } finally {

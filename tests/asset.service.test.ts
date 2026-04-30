@@ -1,5 +1,6 @@
 import { AssetService, ConflictError, NotFoundError } from '../src/services/asset.service';
 import { AssetRepository } from '../src/repositories/asset.repository';
+import { AuditLogService } from '../src/services/audit-log.service';
 import { Asset } from '../src/models/asset.model';
 
 const mockAsset: Asset = {
@@ -20,7 +21,14 @@ const mockRepository = {
   update: jest.fn(),
 } as unknown as AssetRepository;
 
-const service = new AssetService(mockRepository);
+const mockAuditLog = {
+  log: jest.fn().mockResolvedValue({}),
+  getAll: jest.fn(),
+  buildCreateChanges: jest.fn().mockReturnValue({ name: 'prod-api-gateway', type: 'API', environment: 'Prod', status: 'Active' }),
+  buildUpdateChanges: jest.fn().mockReturnValue({ before: { status: 'Active' }, after: { status: 'Inactive' } }),
+} as unknown as AuditLogService;
+
+const service = new AssetService(mockRepository, mockAuditLog);
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -53,7 +61,7 @@ describe('AssetService.getById', () => {
 });
 
 describe('AssetService.create', () => {
-  it('creates asset when name is unique', async () => {
+  it('creates asset and logs CREATE action when name is unique', async () => {
     (mockRepository.findByName as jest.Mock).mockResolvedValue(null);
     (mockRepository.create as jest.Mock).mockResolvedValue(mockAsset);
 
@@ -66,6 +74,9 @@ describe('AssetService.create', () => {
 
     expect(result.name).toBe('prod-api-gateway');
     expect(mockRepository.create).toHaveBeenCalledTimes(1);
+    expect(mockAuditLog.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CREATE', assetId: mockAsset.id })
+    );
   });
 
   it('throws ConflictError when name already exists', async () => {
@@ -76,18 +87,37 @@ describe('AssetService.create', () => {
     ).rejects.toThrow(ConflictError);
 
     expect(mockRepository.create).not.toHaveBeenCalled();
+    expect(mockAuditLog.log).not.toHaveBeenCalled();
   });
 });
 
 describe('AssetService.update', () => {
-  it('updates asset successfully', async () => {
+  it('updates asset and logs UPDATE action when fields change', async () => {
     const updated = { ...mockAsset, status: 'Inactive' as const };
     (mockRepository.findById as jest.Mock).mockResolvedValue(mockAsset);
     (mockRepository.findByName as jest.Mock).mockResolvedValue(null);
     (mockRepository.update as jest.Mock).mockResolvedValue(updated);
+    (mockAuditLog.buildUpdateChanges as jest.Mock).mockReturnValue({
+      before: { status: 'Active' },
+      after: { status: 'Inactive' },
+    });
 
     const result = await service.update(mockAsset.id, { status: 'Inactive' });
     expect(result.status).toBe('Inactive');
+    expect(mockAuditLog.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'UPDATE', assetId: mockAsset.id })
+    );
+  });
+
+  it('skips audit log when no fields actually changed', async () => {
+    const updated = { ...mockAsset };
+    (mockRepository.findById as jest.Mock).mockResolvedValue(mockAsset);
+    (mockRepository.findByName as jest.Mock).mockResolvedValue(null);
+    (mockRepository.update as jest.Mock).mockResolvedValue(updated);
+    (mockAuditLog.buildUpdateChanges as jest.Mock).mockReturnValue({ before: {}, after: {} });
+
+    await service.update(mockAsset.id, { status: 'Active' });
+    expect(mockAuditLog.log).not.toHaveBeenCalled();
   });
 
   it('throws NotFoundError when updating non-existent asset', async () => {
